@@ -632,13 +632,14 @@ export default function App() {
   const inMore = navMore.some(([value]) => value === tab)
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-[1280px] flex-col lg:flex-row">
-      <aside className="flex-none px-2.5 pt-3 sm:px-4 sm:pt-4 lg:pt-5 lg:sticky lg:top-0 lg:h-screen lg:w-[232px] lg:px-5 lg:py-6">
-        <div className="flex items-center gap-2.5 px-0.5 sm:gap-3 sm:px-1">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-base font-bold text-white" aria-hidden="true">路</span>
-          <div>
-            <h1 className="text-base leading-tight">路由台</h1>
-            <p className="text-xs text-muted">Clash 规则面板</p>
+    <div className="mx-auto flex min-h-screen max-w-[1440px] flex-col lg:flex-row">
+      <Tabs.Root value={tab} onValueChange={setTab} className="contents">
+      <aside className="flex-none px-2.5 pt-3 sm:px-4 sm:pt-4 lg:pt-5 lg:sticky lg:top-0 lg:h-screen lg:w-[256px] lg:px-5 lg:py-6">
+        <div className="flex flex-wrap items-center gap-2.5 px-0.5 sm:gap-3 sm:px-1">
+          <span className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-accent text-base font-bold text-white" aria-hidden="true">路</span>
+          <div className="min-w-0">
+            <h1 className="whitespace-nowrap text-base leading-tight">路由台</h1>
+            <p className="whitespace-nowrap text-xs text-muted">Clash 规则面板</p>
           </div>
           <div className="ml-auto flex items-center gap-1">
             <button type="button"
@@ -669,7 +670,6 @@ export default function App() {
             </button>
           </div>
         </div>
-        <Tabs.Root value={tab} onValueChange={setTab} className="contents">
           <nav className="nav-bar mt-4 flex lg:mt-5 lg:flex-col lg:gap-1" aria-label="面板分区">
             <Tabs.List className="contents">
               {navItems.map(([value, full, short, count, secondary]) => (
@@ -687,10 +687,11 @@ export default function App() {
               <span className="nav-label nav-label--short">更多</span>
             </button>
           </nav>
-          <main className="min-w-0 flex-1 px-0 pb-24 pt-2 sm:px-0 lg:px-6 lg:pb-12 lg:py-4">
+      </aside>
+          <main className="min-w-0 flex-1 px-2.5 pb-24 pt-2 sm:px-4 lg:px-6 lg:pb-12 lg:py-4">
             {/* overview cards only on the subscriptions page; elsewhere content sits at the top */}
             {tab === 'subs' && (
-            <div className="grid grid-cols-4 gap-1 sm:gap-1.5 lg:grid-cols-2 lg:gap-2 xl:grid-cols-4">
+            <div className="grid grid-cols-4 gap-1 sm:gap-1.5 lg:gap-2">
               <div className="card stat-card">
                 <p className="text-xs font-medium text-muted">订阅</p>
                 <p className="stat-figure mt-1">{stats.subs}</p>
@@ -942,8 +943,7 @@ export default function App() {
           )}
         </Tabs.Content>
           </main>
-        </Tabs.Root>
-      </aside>
+      </Tabs.Root>
 
 
       <Dialog.Root open={moreOpen} onOpenChange={setMoreOpen}>
