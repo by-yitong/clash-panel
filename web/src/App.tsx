@@ -741,7 +741,7 @@ export default function App() {
                 </li>
               ))}
             </ul>
-            <div className="mt-3 hidden overflow-x-auto rounded-xl border border-border sm:block">
+            <div className="mt-3 hidden overflow-x-auto rounded-xl bg-surface2 sm:block">
               <table className="w-full min-w-[640px] border-collapse">
                 <thead><tr><th>网站</th><th className="w-[46%]">出口</th><th className="w-[150px]">操作</th></tr></thead>
                 <tbody>
@@ -857,7 +857,7 @@ export default function App() {
               ['github', 'GitHub', '走 🚀 默认代理'],
               ['cnDirect', '国内直连', '国内域名和 IP 不走代理'],
             ] as [keyof Template, string, string][]).map(([key, label, desc]) => (
-              <div key={key} className="flex items-center gap-4 border-b border-border py-3.5 last:border-none">
+              <div key={key} className="mb-2 flex items-center gap-4 rounded-xl bg-surface2 px-3.5 py-3.5 last:mb-0">
                 <Switch.Root className="switch" checked={cfg.template[key]} aria-label={label}
                   onCheckedChange={(v) => update({ ...cfg, template: { ...cfg.template, [key]: v } })}>
                   <Switch.Thumb className="switch-thumb" />
@@ -868,7 +868,7 @@ export default function App() {
                 </div>
               </div>
             ))}
-            <div className="flex items-center gap-4 border-b border-border py-3.5 last:border-none">
+            <div className="mb-2 flex items-center gap-4 rounded-xl bg-surface2 px-3.5 py-3.5 last:mb-0">
               <Switch.Root className="switch" checked={cfg.template.x !== false} aria-label="X 平台"
                 onCheckedChange={(v) => update({ ...cfg, template: { ...cfg.template, x: v } })}>
                 <Switch.Thumb className="switch-thumb" />

@@ -1,6 +1,7 @@
+/* 60/30/10: 60% neutral bg/surface, 30% surface-2/ink tones, 10% azure accent. No purple/amber/green theme hues. */
 :root {
   color-scheme: light;
-  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 32px; --space-2xl: 48px;
+  --space-3xs: 4px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 32px; --space-2xl: 48px;
   --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.125rem; --text-xl: 1.375rem; --text-2xl: 1.75rem;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-micro: 140ms; --dur-short: 220ms;
@@ -15,14 +16,14 @@
   --color-ink-2: oklch(38% 0.018 260);
   --color-muted: oklch(47% 0.015 260);
   --color-border: oklch(91% 0.008 250);
-  --color-accent: oklch(52% 0.19 262);
-  --color-accent-hover: oklch(46% 0.19 262);
-  --color-accent-soft: oklch(94% 0.035 262);
+  --color-accent: oklch(54% 0.17 248);
+  --color-accent-hover: oklch(47% 0.17 248);
+  --color-accent-soft: oklch(94% 0.03 248);
   --color-accent-ink: oklch(99.6% 0.003 250);
-  --color-success: oklch(42% 0.14 155);
-  --color-success-soft: oklch(95% 0.04 155);
-  --color-warning: oklch(45% 0.13 70);
-  --color-warning-soft: oklch(96% 0.05 85);
+  --color-success: oklch(48% 0.15 248);
+  --color-success-soft: oklch(95% 0.03 248);
+  --color-warning: oklch(50% 0.14 15);
+  --color-warning-soft: oklch(96% 0.03 15);
   --color-error: oklch(48% 0.19 25);
   --color-error-soft: oklch(96% 0.035 25);
   --color-overlay: oklch(20% 0.02 260 / 0.45);
@@ -41,14 +42,14 @@
   --color-ink-2: oklch(78% 0.01 250);
   --color-muted: oklch(70% 0.012 255);
   --color-border: oklch(30% 0.014 260);
-  --color-accent: oklch(68% 0.16 262);
-  --color-accent-hover: oklch(74% 0.15 262);
-  --color-accent-soft: oklch(30% 0.06 262);
-  --color-accent-ink: oklch(16% 0.02 262);
-  --color-success: oklch(74% 0.14 155);
-  --color-warning: oklch(80% 0.13 80);
+  --color-accent: oklch(70% 0.14 248);
+  --color-accent-hover: oklch(76% 0.13 248);
+  --color-accent-soft: oklch(30% 0.05 248);
+  --color-accent-ink: oklch(16% 0.02 248);
+  --color-success: oklch(76% 0.12 248);
+  --color-warning: oklch(78% 0.11 15);
   --color-error: oklch(74% 0.16 25);
-  --color-success-soft: oklch(28% 0.05 155);
+  --color-success-soft: oklch(29% 0.05 248);
   --color-warning-soft: oklch(30% 0.05 80);
   --color-error-soft: oklch(29% 0.05 25);
   --color-overlay: oklch(8% 0.01 260 / 0.6);
