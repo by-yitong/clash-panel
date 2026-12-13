@@ -1,0 +1,15 @@
+node_modules/
+server/clash-panel
+server/dist/
+*.tsbuildinfo
+data/
+*.env
+config.json
+chains.json
+subrules.json
+subdns.json
+subinfo.json
+backups/
+.hallmark/
+*.bak
+.DS_Store
