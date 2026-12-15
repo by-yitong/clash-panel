@@ -61,9 +61,13 @@ type Target struct {
 }
 
 type SiteRule struct {
-	ID     string `json:"id"`
-	Domain string `json:"domain"`
-	Target Target `json:"target"`
+	ID      string   `json:"id"`
+	Domain  string   `json:"domain"`
+	Target  Target   `json:"target"`
+	Name    string   `json:"name,omitempty"`    // display name; UI falls back to Domain
+	Icon    string   `json:"icon,omitempty"`    // emoji or image URL
+	Domains []string `json:"domains,omitempty"` // extra domains (preset apps cover several)
+	AppID   string   `json:"appId,omitempty"`   // preset common-app id; absent = manual rule
 }
 
 type TemplateOpts struct {
@@ -813,33 +817,36 @@ func generateYAML(maskSecrets bool) (string, error) {
 	}
 	extra := map[string]map[string]any{}
 	var rules []string
-	// site rules first
+	// site rules first (manual + configured common apps): they win over
+	// merged subscription rules below via the seenRules dedup
 	for _, r := range cfg.Rules {
-		d := strings.TrimSpace(strings.ToLower(r.Domain))
-		d = strings.TrimPrefix(d, "https://")
-		d = strings.TrimPrefix(d, "http://")
-		if d == "" {
-			continue
-		}
-		// CIDR input (e.g. 1.2.3.0/24) must be checked before stripping any path
-		if _, ipnet, err := net.ParseCIDR(d); err == nil {
-			kind := "IP-CIDR"
-			if ipnet.IP.To4() == nil {
-				kind = "IP-CIDR6"
+		for _, raw := range append([]string{r.Domain}, r.Domains...) {
+			d := strings.TrimSpace(strings.ToLower(raw))
+			d = strings.TrimPrefix(d, "https://")
+			d = strings.TrimPrefix(d, "http://")
+			if d == "" {
+				continue
 			}
-			rules = append(rules, kind+","+ipnet.String()+","+targetGroup(r.Target, extra)+",no-resolve")
-			continue
-		}
-		d = strings.Split(d, "/")[0]
-		if ip := net.ParseIP(d); ip != nil {
-			if ip.To4() != nil {
-				rules = append(rules, "IP-CIDR,"+d+"/32,"+targetGroup(r.Target, extra)+",no-resolve")
-			} else {
-				rules = append(rules, "IP-CIDR6,"+d+"/128,"+targetGroup(r.Target, extra)+",no-resolve")
+			// CIDR input (e.g. 1.2.3.0/24) must be checked before stripping any path
+			if _, ipnet, err := net.ParseCIDR(d); err == nil {
+				kind := "IP-CIDR"
+				if ipnet.IP.To4() == nil {
+					kind = "IP-CIDR6"
+				}
+				rules = append(rules, kind+","+ipnet.String()+","+targetGroup(r.Target, extra)+",no-resolve")
+				continue
 			}
-			continue
+			d = strings.Split(d, "/")[0]
+			if ip := net.ParseIP(d); ip != nil {
+				if ip.To4() != nil {
+					rules = append(rules, "IP-CIDR,"+d+"/32,"+targetGroup(r.Target, extra)+",no-resolve")
+				} else {
+					rules = append(rules, "IP-CIDR6,"+d+"/128,"+targetGroup(r.Target, extra)+",no-resolve")
+				}
+				continue
+			}
+			rules = append(rules, "DOMAIN-SUFFIX,"+d+","+targetGroup(r.Target, extra))
 		}
-		rules = append(rules, "DOMAIN-SUFFIX,"+d+","+targetGroup(r.Target, extra))
 	}
 	// X platform via the first chained proxy node, before the default split
 	if cfg.Template.X == nil || *cfg.Template.X {
@@ -1289,6 +1296,21 @@ func main() {
 				d = strings.Split(d, "/")[0]
 			}
 			in.Rules[i].Domain = d
+			seen := map[string]bool{d: true}
+			domains := in.Rules[i].Domains[:0]
+			for _, raw := range in.Rules[i].Domains {
+				dd := strings.TrimSpace(strings.ToLower(raw))
+				dd = strings.TrimPrefix(strings.TrimPrefix(dd, "https://"), "http://")
+				dd = strings.Split(dd, "/")[0]
+				if dd == "" || seen[dd] {
+					continue
+				}
+				seen[dd] = true
+				domains = append(domains, dd)
+			}
+			in.Rules[i].Domains = domains
+			in.Rules[i].Name = strings.TrimSpace(in.Rules[i].Name)
+			in.Rules[i].Icon = strings.TrimSpace(in.Rules[i].Icon)
 		}
 		cfg = in
 		if err := saveCfg(); err != nil {

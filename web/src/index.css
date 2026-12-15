@@ -658,3 +658,22 @@ button, .nav-item, .node-card, .conn-row { touch-action: manipulation; }
 @keyframes pop-in { from { opacity: 0; transform: scale(0.97); } }
 [role="tabpanel"][data-state="active"] { animation: tab-in 140ms var(--ease-out); }
 @keyframes tab-in { from { opacity: 0; transform: translateY(4px); } }
+
+/* common-app cards + rule icons */
+.app-card {
+  width: 100%; height: 100%; text-align: left; cursor: pointer;
+  color: var(--color-ink);
+  border: none; border-radius: var(--radius-md);
+  background: var(--color-surface-2); padding: var(--space-sm);
+  transition: box-shadow var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+}
+.app-card:hover { box-shadow: var(--shadow-card); }
+.app-card:active { transform: translateY(1px); }
+.app-card:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--color-accent-soft); }
+.app-icon {
+  flex: none; width: 32px; height: 32px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-sm); background: var(--color-surface);
+  font-size: 17px; font-weight: 700; overflow: hidden;
+}
+.app-icon img { width: 20px; height: 20px; object-fit: contain; }
