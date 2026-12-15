@@ -261,12 +261,19 @@ const TargetPicker = memo(function TargetPicker({ value, onChange, subs, nodes, 
   )
 })
 
+function fmtFetchedAt(sec: number) {
+  const d = new Date(sec * 1000)
+  const hm = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+  return d.toDateString() === new Date().toDateString() ? hm : (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm
+}
+
 export default function App() {
   const [cfg, setCfg] = useState<Config | null>(null)
   const [nodes, setNodes] = useState<Record<string, Node[]>>({})
   const [nodeErr, setNodeErr] = useState<Record<string, string>>({})
   const [subInfo, setSubInfo] = useState<Record<string, SubInfo | null>>({})
   const [ruleCounts, setRuleCounts] = useState<Record<string, number>>({})
+  const [fetchedAt, setFetchedAt] = useState<Record<string, number>>({})
   const [refreshing, setRefreshing] = useState('')
   const [loadErr, setLoadErr] = useState('')
   const [busy, setBusy] = useState('')
@@ -326,7 +333,8 @@ export default function App() {
           if (!nr.ok) throw new Error(data.error || '拉取失败')
           setNodes((p) => ({ ...p, [s.id]: data.nodes || [] }))
           setSubInfo((p) => ({ ...p, [s.id]: data.info || null }))
-      if (typeof data.ruleCount === 'number') setRuleCounts((p) => ({ ...p, [s.id]: data.ruleCount }))
+          if (typeof data.ruleCount === 'number') setRuleCounts((p) => ({ ...p, [s.id]: data.ruleCount }))
+          if (typeof data.fetchedAt === 'number' && data.fetchedAt > 0) setFetchedAt((p) => ({ ...p, [s.id]: data.fetchedAt }))
         } catch (e) {
           const m = String((e as Error).message)
           setNodeErr((p) => ({ ...p, [s.id]: m }))
@@ -398,6 +406,7 @@ export default function App() {
       setNodes((p) => ({ ...p, [s.id]: data.nodes || [] }))
       setSubInfo((p) => ({ ...p, [s.id]: data.info || null }))
       if (typeof data.ruleCount === 'number') setRuleCounts((p) => ({ ...p, [s.id]: data.ruleCount }))
+      if (typeof data.fetchedAt === 'number' && data.fetchedAt > 0) setFetchedAt((p) => ({ ...p, [s.id]: data.fetchedAt }))
       setNodeErr((p) => { const n = { ...p }; delete n[s.id]; return n })
       toast.success(s.name + ' 已刷新，' + (data.nodes?.length ?? 0) + ' 个节点')
     } catch (e) {
@@ -811,6 +820,7 @@ export default function App() {
                   <span className="text-base font-semibold">{s.name}</span>
                   {nodeErr[s.id] ? <span className="badge badge--warn">异常</span> : nodes[s.id] ? <span className="badge badge--accent">正常</span> : <span className="badge">拉取中</span>}
                   <span className="badge">{nodes[s.id] ? nodes[s.id].length + ' 个节点' : nodeErr[s.id] ? '拉取失败' : '拉取中…'}</span>
+                  {fetchedAt[s.id] ? <span className="badge">更新于 {fmtFetchedAt(fetchedAt[s.id])}</span> : null}
                   {ruleCounts[s.id] ? <span className="badge">{s.mergeRules === false ? '订阅规则已关' : '合并规则 ' + ruleCounts[s.id] + ' 条'}</span> : null}
                 </span>
                 <span className="mt-1 block truncate text-xs text-muted">{s.url}</span>

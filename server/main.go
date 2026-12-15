@@ -596,6 +596,17 @@ type subFetchCall struct {
 	err     error
 }
 
+// subFetchedAt is when the cached subscription was last pulled from
+// the airport (zero if never), for display on the subscription card.
+func subFetchedAt(id string) time.Time {
+	subCacheMu.Lock()
+	defer subCacheMu.Unlock()
+	if e := subCache[id]; e != nil {
+		return e.at
+	}
+	return time.Time{}
+}
+
 func subFingerprint(s Subscription) string {
 	ex := "<nil>"
 	if s.Exclude != nil {
@@ -1308,7 +1319,7 @@ func main() {
 			info = subInfos[s.ID]
 			subInfoMu.Unlock()
 		}
-		writeJSON(w, 200, map[string]any{"nodes": nodes, "info": info, "ruleCount": cachedSubRuleCount(s.ID)})
+		writeJSON(w, 200, map[string]any{"nodes": nodes, "info": info, "ruleCount": cachedSubRuleCount(s.ID), "fetchedAt": subFetchedAt(s.ID).Unix()})
 	})
 	mux.HandleFunc("POST /api/subscriptions/{id}/refresh", func(w http.ResponseWriter, r *http.Request) {
 		cfgMu.Lock()
@@ -1329,7 +1340,7 @@ func main() {
 		}
 		// ask mihomo to re-pull this provider now (best effort; panel cache already fresh)
 		_, _, _ = mihomoDo("PUT", "/providers/proxies/sub-"+s.ID, nil)
-		writeJSON(w, 200, map[string]any{"nodes": nodes, "info": info, "ruleCount": cachedSubRuleCount(s.ID)})
+		writeJSON(w, 200, map[string]any{"nodes": nodes, "info": info, "ruleCount": cachedSubRuleCount(s.ID), "fetchedAt": subFetchedAt(s.ID).Unix()})
 	})
 	mux.HandleFunc("POST /api/test-sub", func(w http.ResponseWriter, r *http.Request) {
 		var in Subscription
