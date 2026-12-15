@@ -564,8 +564,60 @@ func mergedSubRules(seen map[string]bool) (out []string, needAI, needMedia bool)
 	return out, needAI, needMedia
 }
 
-// fetch subscription and return proxies as generic maps + node list + traffic info
-func fetchProxies(sub Subscription) ([]map[string]any, []Node, *SubInfo, error) {
+// In-memory subscription cache: opening the panel / listing nodes /
+// applying must NOT hit the airport every time. Only an explicit manual
+// refresh (or a cache older than subCacheTTL) pulls the subscription.
+const subCacheTTL = 30 * time.Minute
+
+type subCacheEntry struct {
+	fingerprint string // URL+UA+exclude+prefix; config edits invalidate
+	proxies     []map[string]any
+	nodes       []Node
+	info        *SubInfo
+	at          time.Time
+}
+
+var (
+	subCacheMu sync.Mutex
+	subCache   = map[string]*subCacheEntry{}
+)
+
+func subFingerprint(s Subscription) string {
+	ex := "<nil>"
+	if s.Exclude != nil {
+		ex = *s.Exclude
+	}
+	return s.URL + "\x00" + s.UA + "\x00" + ex + "\x00" + s.Prefix
+}
+
+// fetchProxies returns cached data when fresh; force=true always pulls
+// from the airport and refreshes the cache. On a failed forced pull the
+// stale cache (if any) is kept untouched.
+func fetchProxies(sub Subscription, force bool) ([]map[string]any, []Node, *SubInfo, error) {
+	fp := subFingerprint(sub)
+	if !force && sub.ID != "" {
+		subCacheMu.Lock()
+		e := subCache[sub.ID]
+		subCacheMu.Unlock()
+		if e != nil && e.fingerprint == fp && time.Since(e.at) < subCacheTTL {
+			return e.proxies, e.nodes, e.info, nil
+		}
+	}
+	proxies, nodes, info, err := fetchProxiesFresh(sub)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if sub.ID != "" {
+		subCacheMu.Lock()
+		subCache[sub.ID] = &subCacheEntry{fingerprint: fp, proxies: proxies, nodes: nodes, info: info, at: time.Now()}
+		subCacheMu.Unlock()
+	}
+	return proxies, nodes, info, nil
+}
+
+// fetch subscription from the airport and return proxies as generic maps
+// + node list + traffic info. Callers should go through fetchProxies.
+func fetchProxiesFresh(sub Subscription) ([]map[string]any, []Node, *SubInfo, error) {
 	req, err := http.NewRequest("GET", sub.URL, nil)
 	if err != nil {
 		return nil, nil, nil, err
@@ -1009,9 +1061,10 @@ func dockerExec(container string, cmd []string, stdin []byte) (string, error) {
 }
 
 func applyConfig() (string, error) {
-	// refresh subscriptions first so their proxy-server-nameserver is cached
+	// ensure each subscription was pulled at least once so its
+	// proxy-server-nameserver/rules are cached; fresh cache = no pull
 	for _, s := range cfg.Subscriptions {
-		_, _, _, _ = fetchProxies(s)
+		_, _, _, _ = fetchProxies(s, false)
 	}
 	yamlText, err := generateYAML(false)
 	if err != nil {
@@ -1199,7 +1252,7 @@ func main() {
 			writeJSON(w, 404, map[string]string{"error": "订阅不存在"})
 			return
 		}
-		_, nodes, info, err := fetchProxies(s)
+		_, nodes, info, err := fetchProxies(s, false)
 		if err != nil {
 			writeJSON(w, 502, map[string]string{"error": err.Error()})
 			return
@@ -1223,7 +1276,7 @@ func main() {
 			writeJSON(w, 404, map[string]string{"error": "订阅不存在"})
 			return
 		}
-		_, nodes, info, err := fetchProxies(s)
+		_, nodes, info, err := fetchProxies(s, true)
 		if err != nil {
 			writeJSON(w, 502, map[string]string{"error": err.Error()})
 			return
@@ -1242,7 +1295,7 @@ func main() {
 			}
 			cfgMu.Unlock()
 		}
-		_, nodes, info, err := fetchProxies(in)
+		_, nodes, info, err := fetchProxies(in, true)
 		if err != nil {
 			writeJSON(w, 502, map[string]string{"error": err.Error()})
 			return
@@ -1262,7 +1315,7 @@ func main() {
 			http.NotFound(w, r)
 			return
 		}
-		proxies, _, _, err := fetchProxies(s)
+		proxies, _, _, err := fetchProxies(s, false)
 		if err != nil {
 			http.Error(w, err.Error(), 502)
 			return
