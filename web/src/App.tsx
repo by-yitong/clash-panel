@@ -94,7 +94,8 @@ type AppExit = {
 }
 const PRESET_APPS: PresetApp[] = [
   { appId: 'github', name: 'GitHub', icon: '🐙', domains: ['github.com', 'githubusercontent.com', 'githubassets.com'] },
-  { appId: 'claude', name: 'Muse', icon: '🤖', domains: ['claude.ai', 'anthropic.com'] },
+  { appId: 'claude', name: 'Claude', icon: '🤖', domains: ['claude.ai', 'anthropic.com'] },
+  { appId: 'meta-muse', name: 'Meta Muse', icon: '✨', domains: ['muse.ai', 'meta.ai'] },
   { appId: 'chatgpt', name: 'ChatGPT', icon: '💬', domains: ['chatgpt.com', 'openai.com'] },
   { appId: 'google', name: 'Google', icon: '🔍', domains: ['google.com', 'googleapis.com', 'gstatic.com', 'googleusercontent.com'] },
   { appId: 'youtube', name: 'YouTube', icon: '▶️', domains: ['youtube.com', 'youtu.be', 'googlevideo.com', 'ytimg.com'] },
