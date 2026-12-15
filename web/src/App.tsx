@@ -12,6 +12,13 @@ const ConnectionsTab = lazy(() => import('./mihomo').then((m) => ({ default: m.C
 const GroupsTab = lazy(() => import('./mihomo').then((m) => ({ default: m.GroupsTab })))
 const LiveRulesTab = lazy(() => import('./mihomo').then((m) => ({ default: m.LiveRulesTab })))
 const LogsTab = lazy(() => import('./mihomo').then((m) => ({ default: m.LogsTab })))
+/* hash routing: tab lives in the URL (#/subs) so refresh stays on the
+   page and back/forward work, with no server-side fallback needed */
+const TAB_IDS = ['rules', 'subs', 'template', 'connections', 'groups', 'liverules', 'logs', 'backup']
+const tabFromHash = () => {
+  const id = window.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0]
+  return TAB_IDS.includes(id) ? id : 'rules'
+}
 const TabFallback = () => (
   <div className="space-y-2 py-2" aria-label="加载中">
     <div className="skeleton w-2/3" /><div className="skeleton w-1/2" /><div className="skeleton w-3/5" />
@@ -274,7 +281,17 @@ export default function App() {
   } | null>(null)
   const [chains, setChains] = useState<Chain[]>([])
   const [chainDialog, setChainDialog] = useState<(Chain & { password: string }) | null>(null)
-  const [tab, setTab] = useState('rules')
+  const [tab, setTabState] = useState(tabFromHash)
+  const setTab = useCallback((next: string) => {
+    setTabState(next)
+    const hash = '#/' + next
+    if (window.location.hash !== hash) window.location.hash = hash
+  }, [])
+  useEffect(() => {
+    const onHash = () => setTabState(tabFromHash())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
   const [moreOpen, setMoreOpen] = useState(false)
   const [backups, setBackups] = useState<BackupMeta[] | null>(null)
   const [backupConfirm, setBackupConfirm] = useState<BackupConfirm | null>(null)
