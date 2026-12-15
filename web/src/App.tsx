@@ -87,6 +87,11 @@ type Rule = { id: string; domain: string; target: Target; name?: string; icon?: 
 // preset common apps: shown as cards, but only become a real rule once the
 // user picks an exit; unconfigured apps fall through to subscription rules
 type PresetApp = { appId: string; name: string; icon: string; domains: string[] }
+// effective exit computed by the backend from the merged rule list
+type AppExit = {
+  target: string; source: 'manual' | 'chain' | 'subscription' | 'template' | 'fallback'
+  rule: string; domain: string; mixed?: boolean; perDomain?: Record<string, string>
+}
 const PRESET_APPS: PresetApp[] = [
   { appId: 'github', name: 'GitHub', icon: '🐙', domains: ['github.com', 'githubusercontent.com', 'githubassets.com'] },
   { appId: 'claude', name: 'Muse', icon: '🤖', domains: ['claude.ai', 'anthropic.com'] },
@@ -317,6 +322,8 @@ export default function App() {
   const [dirty, setDirty] = useState(false)
   const [ruleDialog, setRuleDialog] = useState<{ index: number | null; domain: string; target: string; name: string; icon: string } | null>(null)
   const [appDialog, setAppDialog] = useState<{ app: PresetApp; mode: 'auto' | 'manual'; target: string } | null>(null)
+  const [appExits, setAppExits] = useState<Record<string, AppExit>>({})
+  const [appQuery, setAppQuery] = useState('')
   const [subDialog, setSubDialog] = useState<Sub | null>(null)
   const [detailSubId, setDetailSubId] = useState<string | null>(null)
   const [detailQuery, setDetailQuery] = useState('')
@@ -386,6 +393,23 @@ export default function App() {
     }
   }, [])
   useEffect(() => { load() }, [load])
+  /* effective exit per preset app; sends the (possibly unsaved) config
+     so switching an app previews correctly before apply */
+  useEffect(() => {
+    if (!cfg) return
+    const t = window.setTimeout(() => {
+      fetch('/api/app-exits', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apps: PRESET_APPS.map((a) => ({ appId: a.appId, domains: a.domains })),
+          config: cfg,
+        }),
+      }).then((r) => r.json())
+        .then((d) => { if (d && d.exits) setAppExits(d.exits) })
+        .catch(() => { /* card falls back to plain 跟随订阅规则 */ })
+    }, 250)
+    return () => window.clearTimeout(t)
+  }, [cfg])
   useEffect(() => {
     const idle = window.requestIdleCallback
       ? window.requestIdleCallback(() => { void import('./mihomo') }, { timeout: 3000 })
@@ -795,10 +819,49 @@ export default function App() {
 
         <Tabs.Content value="rules" className="card mt-1.5 p-2.5 sm:mt-2 sm:p-4 lg:mt-3">
           <h2 className="text-lg">常用应用</h2>
-          <p className="mt-0.5 text-sm text-muted">点卡片切换出口。没手动配置的应用走订阅自带规则；手动配置后优先于订阅规则。</p>
+          <p className="mt-0.5 text-sm text-muted">点卡片切换出口。没手动配置的应用走订阅自带规则；手动配置后优先于订阅规则。出口为当前实际命中的规则与节点。</p>
+          <input className="input mt-3" value={appQuery} placeholder="搜索应用，如 GitHub / google.com"
+            aria-label="搜索常用应用" onChange={(e) => setAppQuery(e.target.value)} />
+          {(() => {
+            const q = appQuery.trim().toLowerCase()
+            const apps = PRESET_APPS.filter((a) => !q
+              || a.name.toLowerCase().includes(q)
+              || a.domains.some((d) => d.includes(q)))
+            if (apps.length === 0) {
+              return <p className="mt-4 text-sm text-muted">没有匹配「{appQuery.trim()}」的应用，换个名字或域名试试。</p>
+            }
+            /* follow group -> now -> ... down to the actual node */
+            const resolveNode = (target: string): string => {
+              let cur = target
+              for (let i = 0; i < 8; i++) {
+                const now = proxies.nodes[cur]?.now
+                if (!now || now === cur) break
+                cur = now
+              }
+              return cur
+            }
+            const sourceBadge = (rule: Rule | undefined, exit?: AppExit) => {
+              if (rule) return <span className="badge badge--accent flex-none">手动</span>
+              const label = !exit || exit.source === 'subscription' ? '订阅规则'
+                : exit.source === 'chain' ? '链式代理' : '默认分流'
+              return <span className="badge flex-none">{label}</span>
+            }
+            return (
           <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
-            {PRESET_APPS.map((app) => {
+            {apps.map((app) => {
               const rule = cfg.rules.find((r) => r.appId === app.appId)
+              const exit = appExits[app.appId]
+              const node = exit ? resolveNode(exit.target) : ''
+              const exitText = exit
+                ? '出口 · ' + (exit.target === 'DIRECT' ? 'DIRECT 直连' : exit.target)
+                  + (node && node !== exit.target ? ' → ' + node : '')
+                  + (exit.mixed ? '（各域名不一）' : '')
+                : rule ? '出口 · ' + targetLabel(rule.target) : '跟随订阅规则'
+              const exitTitle = exit
+                ? '命中规则 ' + exit.rule + (exit.perDomain
+                  ? '\n' + Object.entries(exit.perDomain).map(([d, t]) => d + ' → ' + t).join('\n')
+                  : '')
+                : undefined
               return (
                 <li key={app.appId}>
                   <button type="button" className="app-card" aria-label={'切换 ' + app.name + ' 出口'}
@@ -809,19 +872,19 @@ export default function App() {
                     <span className="flex items-center gap-2">
                       <RuleIcon icon={app.icon} domain={app.domains[0]} name={app.name} />
                       <span className="min-w-0 flex-1 truncate text-left font-semibold">{app.name}</span>
-                      {rule
-                        ? <span className="badge badge--accent flex-none">手动</span>
-                        : <span className="badge flex-none">订阅规则</span>}
+                      {sourceBadge(rule, exit)}
                     </span>
                     <span className="mt-1.5 block truncate text-left text-xs text-muted">{app.domains.join('、')}</span>
-                    <span className="mt-1 block truncate text-left text-sm">
-                      {rule ? '出口 · ' + targetLabel(rule.target) : '跟随订阅规则'}
+                    <span className="mt-1 block truncate text-left text-sm" title={exitTitle}>
+                      {exitText}
                     </span>
                   </button>
                 </li>
               )
             })}
           </ul>
+            )
+          })()}
 
           <h2 className="mt-6 text-lg">自定义规则</h2>
           <p className="mt-0.5 text-sm text-muted">手动加的网站或 IP，优先于订阅规则。</p>

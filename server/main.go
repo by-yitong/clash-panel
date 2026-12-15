@@ -534,10 +534,14 @@ func parseSubRule(raw string) (key, target string, rebuild func(string) string, 
 // (first wins; seen is seeded with the panel rules already emitted).
 // Returns the rules plus whether the AI / media groups must exist.
 func mergedSubRules(seen map[string]bool) (out []string, needAI, needMedia bool) {
+	return mergedSubRulesFor(cfg.Subscriptions, seen)
+}
+
+func mergedSubRulesFor(subs []Subscription, seen map[string]bool) (out []string, needAI, needMedia bool) {
 	subRulesMu.Lock()
 	defer subRulesMu.Unlock()
 	unmapped := map[string]int{}
-	for _, s := range cfg.Subscriptions {
+	for _, s := range subs {
 		if !s.mergeRulesOn() {
 			continue
 		}
@@ -752,19 +756,32 @@ func subByID(id string) *Subscription {
 	return nil
 }
 
+func subByIDIn(subs []Subscription, id string) *Subscription {
+	for i := range subs {
+		if subs[i].ID == id {
+			return &subs[i]
+		}
+	}
+	return nil
+}
+
 // group name for a target; registers extra groups as needed
 func targetGroup(t Target, extra map[string]map[string]any) string {
+	return targetGroupFor(t, extra, cfg.Subscriptions)
+}
+
+func targetGroupFor(t Target, extra map[string]map[string]any, subs []Subscription) string {
 	switch t.Type {
 	case "direct":
 		return "DIRECT"
 	case "group":
 		return t.Group
 	case "sub":
-		if s := subByID(t.SubID); s != nil {
+		if s := subByIDIn(subs, t.SubID); s != nil {
 			return "📦 " + s.Name
 		}
 	case "region":
-		if s := subByID(t.SubID); s != nil {
+		if s := subByIDIn(subs, t.SubID); s != nil {
 			name := "📦 " + s.Name + "-" + t.Region
 			extra[name] = map[string]any{
 				"name": name, "type": "url-test", "use": []string{"sub-" + s.ID},
@@ -774,7 +791,7 @@ func targetGroup(t Target, extra map[string]map[string]any) string {
 			return name
 		}
 	case "node":
-		if s := subByID(t.SubID); s != nil {
+		if s := subByIDIn(subs, t.SubID); s != nil {
 			name := "📌 " + s.Name + " · " + t.Node
 			extra[name] = map[string]any{
 				"name": name, "type": "select", "use": []string{"sub-" + s.ID},
@@ -1494,6 +1511,7 @@ func main() {
 	})
 	registerMihomo(mux)
 	registerBackups(mux)
+	registerAppExits(mux)
 	sub, _ := fs.Sub(distFS, "dist")
 	fileServer := http.FileServer(http.FS(sub))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
