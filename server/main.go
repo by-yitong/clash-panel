@@ -578,9 +578,23 @@ type subCacheEntry struct {
 }
 
 var (
-	subCacheMu sync.Mutex
-	subCache   = map[string]*subCacheEntry{}
+	subCacheMu  sync.Mutex
+	subCache    = map[string]*subCacheEntry{}
+	subInflight = map[string]*subFetchCall{}
 )
+
+// one in-flight airport pull per subscription: opening the panel,
+// mihomo's provider update and apply can all land at once on a cold
+// cache, and they must share a single pull instead of each hitting
+// the airport.
+type subFetchCall struct {
+	fp      string
+	done    chan struct{}
+	proxies []map[string]any
+	nodes   []Node
+	info    *SubInfo
+	err     error
+}
 
 func subFingerprint(s Subscription) string {
 	ex := "<nil>"
@@ -590,29 +604,61 @@ func subFingerprint(s Subscription) string {
 	return s.URL + "\x00" + s.UA + "\x00" + ex + "\x00" + s.Prefix
 }
 
-// fetchProxies returns cached data when fresh; force=true always pulls
-// from the airport and refreshes the cache. On a failed forced pull the
-// stale cache (if any) is kept untouched.
+// fetchProxies returns cached data when fresh; force=true pulls from
+// the airport (joining an identical pull already in flight) and
+// refreshes the cache. A failed non-forced pull falls back to the
+// stale cache when there is one, so a flaky airport does not blank
+// the node list or break the provider; a failed forced pull still
+// reports the error so manual refresh never fakes success.
 func fetchProxies(sub Subscription, force bool) ([]map[string]any, []Node, *SubInfo, error) {
 	fp := subFingerprint(sub)
-	if !force && sub.ID != "" {
-		subCacheMu.Lock()
-		e := subCache[sub.ID]
+	if sub.ID == "" {
+		return fetchProxiesFresh(sub)
+	}
+	subCacheMu.Lock()
+	stale := subCache[sub.ID]
+	if stale != nil && stale.fingerprint != fp {
+		stale = nil
+	}
+	if !force && stale != nil && time.Since(stale.at) < subCacheTTL {
 		subCacheMu.Unlock()
-		if e != nil && e.fingerprint == fp && time.Since(e.at) < subCacheTTL {
-			return e.proxies, e.nodes, e.info, nil
+		return stale.proxies, stale.nodes, stale.info, nil
+	}
+	if call := subInflight[sub.ID]; call != nil && call.fp == fp {
+		subCacheMu.Unlock()
+		<-call.done
+		if call.err == nil {
+			return call.proxies, call.nodes, call.info, nil
 		}
+		if !force && stale != nil {
+			return stale.proxies, stale.nodes, stale.info, nil
+		}
+		return nil, nil, nil, call.err
 	}
-	proxies, nodes, info, err := fetchProxiesFresh(sub)
-	if err != nil {
-		return nil, nil, nil, err
+	call := &subFetchCall{fp: fp, done: make(chan struct{})}
+	subInflight[sub.ID] = call
+	subCacheMu.Unlock()
+
+	call.proxies, call.nodes, call.info, call.err = fetchProxiesFresh(sub)
+
+	subCacheMu.Lock()
+	if call.err == nil {
+		subCache[sub.ID] = &subCacheEntry{fingerprint: fp, proxies: call.proxies, nodes: call.nodes, info: call.info, at: time.Now()}
 	}
-	if sub.ID != "" {
-		subCacheMu.Lock()
-		subCache[sub.ID] = &subCacheEntry{fingerprint: fp, proxies: proxies, nodes: nodes, info: info, at: time.Now()}
-		subCacheMu.Unlock()
+	if subInflight[sub.ID] == call {
+		delete(subInflight, sub.ID)
 	}
-	return proxies, nodes, info, nil
+	close(call.done)
+	subCacheMu.Unlock()
+
+	if call.err != nil {
+		if !force && stale != nil {
+			log.Printf("sub %s pull failed, serving stale cache from %s", sub.Name, stale.at.Format("15:04:05"))
+			return stale.proxies, stale.nodes, stale.info, nil
+		}
+		return nil, nil, nil, call.err
+	}
+	return call.proxies, call.nodes, call.info, nil
 }
 
 // fetch subscription from the airport and return proxies as generic maps
@@ -904,7 +950,7 @@ func generateYAML(maskSecrets bool) (string, error) {
 			// false like the airports' own configs: with true, the
 			// proxy-server-nameserver DoH queries themselves get routed
 			// through proxy nodes and node domains resolve to dead IPs
-			"respect-rules": false,
+			"respect-rules":           false,
 			"default-nameserver":      []string{"223.5.5.5", "119.29.29.29", "114.114.114.114"},
 			"proxy-server-nameserver": proxyServerNameservers(),
 			"nameserver":              []string{"https://dns.alidns.com/dns-query", "https://doh.pub/dns-query", "223.5.5.5", "119.29.29.29"},

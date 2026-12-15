@@ -292,6 +292,14 @@ export default function App() {
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
+  /* unsaved edits live only in memory until apply; a refresh or close
+     must not silently throw them away */
+  useEffect(() => {
+    if (!dirty) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [dirty])
   const [moreOpen, setMoreOpen] = useState(false)
   const [backups, setBackups] = useState<BackupMeta[] | null>(null)
   const [backupConfirm, setBackupConfirm] = useState<BackupConfirm | null>(null)
