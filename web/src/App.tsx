@@ -401,7 +401,11 @@ export default function App() {
       fetch('/api/app-exits', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          apps: PRESET_APPS.map((a) => ({ appId: a.appId, domains: a.domains })),
+          apps: [
+            ...PRESET_APPS.map((a) => ({ appId: a.appId, domains: a.domains })),
+            ...cfg.rules.map((r, i) => ({ r, i })).filter(({ r }) => !r.appId)
+              .map(({ r, i }) => ({ appId: 'custom:' + (r.id || i), domains: [r.domain, ...(r.domains || [])] })),
+          ],
           config: cfg,
         }),
       }).then((r) => r.json())
@@ -719,7 +723,7 @@ export default function App() {
   // primary four stay in the mobile bottom bar; the rest collapse into 更多 there
   // array order is the desktop sidebar order — do not reorder
   const navItems: [string, string, string, string, boolean][] = [
-    ['rules', '网站规则', '规则', String(stats.rules), false],
+    ['rules', '应用规则', '应用', String(stats.rules), false],
     ['subs', '订阅与节点', '订阅', String(stats.subs), false],
     ['template', '默认分流', '分流', templateOn + '/6', true],
     ['connections', '连接', '连接', '', false],
@@ -803,9 +807,9 @@ export default function App() {
                 <p className="mt-1 hidden text-xs text-muted lg:block">{Object.keys(nodeErr).length ? '有订阅拉取失败' : '全部拉取正常'}</p>
               </div>
               <div className="card stat-card">
-                <p className="text-xs font-medium text-muted"><span className="lg:hidden">规则</span><span className="hidden lg:inline">网站规则</span></p>
+                <p className="text-xs font-medium text-muted"><span className="lg:hidden">规则</span><span className="hidden lg:inline">应用规则</span></p>
                 <p className="stat-figure mt-1">{stats.rules}</p>
-                <p className="mt-1 hidden truncate text-xs text-muted lg:block">{cfg.rules[0] ? (cfg.rules[0].name || cfg.rules[0].domain) + ' 等' : '暂无自定义规则'}</p>
+                <p className="mt-1 hidden truncate text-xs text-muted lg:block">{cfg.rules[0] ? (cfg.rules[0].name || cfg.rules[0].domain) + ' 等' : '暂无自定义应用'}</p>
               </div>
               <div className="card stat-card">
                 <p className="text-xs font-medium text-muted"><span className="lg:hidden">分流</span><span className="hidden lg:inline">默认分流</span></p>
@@ -818,18 +822,15 @@ export default function App() {
             <Toaster />
 
         <Tabs.Content value="rules" className="card mt-1.5 p-2.5 sm:mt-2 sm:p-4 lg:mt-3">
-          <h2 className="text-lg">常用应用</h2>
-          <p className="mt-0.5 text-sm text-muted">点卡片切换出口。没手动配置的应用走订阅自带规则；手动配置后优先于订阅规则。出口为当前实际命中的规则与节点。</p>
-          <input className="input mt-3" value={appQuery} placeholder="搜索应用，如 GitHub / google.com"
-            aria-label="搜索常用应用" onChange={(e) => setAppQuery(e.target.value)} />
           {(() => {
             const q = appQuery.trim().toLowerCase()
-            const apps = PRESET_APPS.filter((a) => !q
-              || a.name.toLowerCase().includes(q)
-              || a.domains.some((d) => d.includes(q)))
-            if (apps.length === 0) {
-              return <p className="mt-4 text-sm text-muted">没有匹配「{appQuery.trim()}」的应用，换个名字或域名试试。</p>
-            }
+            const match = (name: string, domains: string[]) => !q
+              || name.toLowerCase().includes(q)
+              || domains.some((d) => d.toLowerCase().includes(q))
+            const apps = PRESET_APPS.filter((a) => match(a.name, a.domains))
+            const customs = cfg.rules
+              .map((r, i) => ({ r, i }))
+              .filter(({ r }) => !r.appId && match(r.name || '', [r.domain, ...(r.domains || [])]))
             /* follow group -> now -> ... down to the actual node */
             const resolveNode = (target: string): string => {
               let cur = target
@@ -840,113 +841,95 @@ export default function App() {
               }
               return cur
             }
-            const sourceBadge = (rule: Rule | undefined, exit?: AppExit) => {
-              if (rule) return <span className="badge badge--accent flex-none">手动</span>
+            const exitLine = (exit?: AppExit, fallback?: string) => {
+              if (!exit) return fallback || '跟随订阅规则'
+              const node = resolveNode(exit.target)
+              return '出口 · ' + (exit.target === 'DIRECT' ? 'DIRECT 直连' : exit.target)
+                + (node && node !== exit.target ? ' → ' + node : '')
+                + (exit.mixed ? '（各域名不一）' : '')
+            }
+            const exitTitle = (exit?: AppExit) => exit
+              ? '命中规则 ' + exit.rule + (exit.perDomain
+                ? '\n' + Object.entries(exit.perDomain).map(([d, t]) => d + ' → ' + t).join('\n')
+                : '')
+              : undefined
+            const sourceBadge = (manual: boolean, exit?: AppExit) => {
+              if (manual) return <span className="badge badge--accent flex-none">手动</span>
               const label = !exit || exit.source === 'subscription' ? '订阅规则'
                 : exit.source === 'chain' ? '链式代理' : '默认分流'
               return <span className="badge flex-none">{label}</span>
             }
+            const card = (key: string, icon: string | undefined, name: string, domains: string[],
+              manual: boolean, exit: AppExit | undefined, fallback: string | undefined,
+              aria: string, onClick: () => void) => (
+              <li key={key}>
+                <button type="button" className="app-card" aria-label={aria} onClick={onClick}>
+                  <span className="flex items-center gap-2">
+                    <RuleIcon icon={icon} domain={domains[0]} name={name} />
+                    <span className="min-w-0 flex-1 truncate text-left font-semibold">{name}</span>
+                    {sourceBadge(manual, exit)}
+                  </span>
+                  <span className="mt-1.5 block truncate text-left text-xs text-muted">{domains.join('、')}</span>
+                  <span className="mt-1 block truncate text-left text-sm" title={exitTitle(exit)}>
+                    {exitLine(exit, fallback)}
+                  </span>
+                </button>
+              </li>
+            )
             return (
-          <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
-            {apps.map((app) => {
-              const rule = cfg.rules.find((r) => r.appId === app.appId)
-              const exit = appExits[app.appId]
-              const node = exit ? resolveNode(exit.target) : ''
-              const exitText = exit
-                ? '出口 · ' + (exit.target === 'DIRECT' ? 'DIRECT 直连' : exit.target)
-                  + (node && node !== exit.target ? ' → ' + node : '')
-                  + (exit.mixed ? '（各域名不一）' : '')
-                : rule ? '出口 · ' + targetLabel(rule.target) : '跟随订阅规则'
-              const exitTitle = exit
-                ? '命中规则 ' + exit.rule + (exit.perDomain
-                  ? '\n' + Object.entries(exit.perDomain).map(([d, t]) => d + ' → ' + t).join('\n')
-                  : '')
-                : undefined
-              return (
-                <li key={app.appId}>
-                  <button type="button" className="app-card" aria-label={'切换 ' + app.name + ' 出口'}
-                    onClick={() => setAppDialog({
-                      app, mode: rule ? 'manual' : 'auto',
-                      target: rule ? targetValue(rule.target) : 'group:🚀 默认代理',
-                    })}>
-                    <span className="flex items-center gap-2">
-                      <RuleIcon icon={app.icon} domain={app.domains[0]} name={app.name} />
-                      <span className="min-w-0 flex-1 truncate text-left font-semibold">{app.name}</span>
-                      {sourceBadge(rule, exit)}
-                    </span>
-                    <span className="mt-1.5 block truncate text-left text-xs text-muted">{app.domains.join('、')}</span>
-                    <span className="mt-1 block truncate text-left text-sm" title={exitTitle}>
-                      {exitText}
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+              <>
+                <h2 className="text-lg">常用应用</h2>
+                <p className="mt-0.5 text-sm text-muted">点卡片切换出口。没手动配置的应用走订阅自带规则；手动配置后优先于订阅规则。出口为当前实际命中的规则与节点。</p>
+                <input className="input mt-3" value={appQuery} placeholder="搜索应用，如 GitHub / google.com"
+                  aria-label="搜索应用" onChange={(e) => setAppQuery(e.target.value)} />
+                {apps.length === 0 ? (
+                  <p className="mt-4 text-sm text-muted">没有匹配「{appQuery.trim()}」的常用应用。</p>
+                ) : (
+                  <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
+                    {apps.map((app) => {
+                      const rule = cfg.rules.find((r) => r.appId === app.appId)
+                      return card(app.appId, app.icon, app.name, app.domains, !!rule,
+                        appExits[app.appId],
+                        rule ? '出口 · ' + targetLabel(rule.target) : undefined,
+                        '切换 ' + app.name + ' 出口',
+                        () => setAppDialog({
+                          app, mode: rule ? 'manual' : 'auto',
+                          target: rule ? targetValue(rule.target) : 'group:🚀 默认代理',
+                        }))
+                    })}
+                  </ul>
+                )}
+
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <h2 className="text-lg">自定义应用</h2>
+                  <button className="btn btn--primary" onClick={() =>
+                    setRuleDialog({ index: null, domain: '', target: 'group:🚀 默认代理', name: '', icon: '' })}>添加应用</button>
+                </div>
+                <p className="mt-0.5 text-sm text-muted">自己加的应用就是一条手动规则，优先于订阅规则。点卡片编辑。</p>
+                {customs.length === 0 ? (
+                  <p className="mt-4 text-sm text-muted">{q
+                    ? '没有匹配「' + appQuery.trim() + '」的自定义应用。'
+                    : '还没有自定义应用。添加一个域名或 IP，再选它走哪个订阅或节点。'}</p>
+                ) : (
+                  <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
+                    {customs.map(({ r, i }) => {
+                      const domains = [r.domain, ...(r.domains || [])]
+                      const isIP = /^[\d.]+(\/\d+)?$/.test(r.domain)
+                      return card('custom-' + (r.id || i), r.icon, r.name || r.domain, domains, true,
+                        isIP ? undefined : appExits['custom:' + (r.id || i)],
+                        '出口 · ' + targetLabel(r.target),
+                        '编辑应用 ' + (r.name || r.domain),
+                        () => setRuleDialog({
+                          index: i, domain: r.domain, target: targetValue(r.target),
+                          name: r.name || '', icon: r.icon || '',
+                        }))
+                    })}
+                  </ul>
+                )}
+                <p className="mt-4 text-xs text-muted">优先级：手动应用（含常用应用）&gt; 订阅自带规则 &gt; 默认分流。Tailscale 域名和 100.64.0.0/10 始终直连，不用配。</p>
+              </>
             )
           })()}
-
-          <h2 className="mt-6 text-lg">自定义规则</h2>
-          <p className="mt-0.5 text-sm text-muted">手动加的网站或 IP，优先于订阅规则。</p>
-          <div className="mt-3">
-          <button className="btn btn--primary" onClick={() =>
-            setRuleDialog({ index: null, domain: '', target: 'group:🚀 默认代理', name: '', icon: '' })}>添加网站</button>
-
-          {cfg.rules.filter((r) => !r.appId).length === 0 ? (
-            <p className="mt-8 text-sm text-muted">还没有自定义规则。添加一个域名或 IP，再选它走哪个订阅或节点。</p>
-          ) : (
-            <>
-            <ul className="mt-2 space-y-1.5 sm:hidden">
-              {cfg.rules.map((r, i) => r.appId ? null : (
-                <li key={r.id || i} className="rule-card">
-                  <div className="flex items-center gap-2">
-                    <RuleIcon icon={r.icon} domain={r.domain} name={r.name} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{r.name || r.domain}</span>
-                      {r.name && <span className="mono block truncate text-xs text-muted">{r.domain}</span>}
-                    </span>
-                    <button className="btn btn--small flex-none" onClick={() =>
-                      setRuleDialog({ index: i, domain: r.domain, target: targetValue(r.target), name: r.name || '', icon: r.icon || '' })}>编辑</button>
-                    <button className="btn btn--small btn--danger flex-none" aria-label={'删除 ' + (r.name || r.domain)} onClick={() =>
-                      update({ ...cfg, rules: cfg.rules.filter((_, j) => j !== i) })}>删除</button>
-                  </div>
-                  <p className="text-sm text-muted">出口 · {targetLabel(r.target)}</p>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-3 hidden overflow-x-auto rounded-xl bg-surface2 sm:block">
-              <table className="w-full min-w-[640px] border-collapse">
-                <thead><tr><th>网站</th><th className="w-[46%]">出口</th><th className="w-[150px]">操作</th></tr></thead>
-                <tbody>
-                  {cfg.rules.map((r, i) => r.appId ? null : (
-                    <tr key={r.id || i}>
-                      <td>
-                        <span className="flex items-center gap-2">
-                          <RuleIcon icon={r.icon} domain={r.domain} name={r.name} />
-                          <span className="min-w-0">
-                            <span className="block truncate font-medium">{r.name || r.domain}</span>
-                            {r.name && <span className="mono block truncate text-xs text-muted">{r.domain}</span>}
-                          </span>
-                        </span>
-                      </td>
-                      <td className="text-sm">{targetLabel(r.target)}</td>
-                      <td>
-                        <span className="flex gap-2">
-                          <button className="btn btn--small" onClick={() =>
-                            setRuleDialog({ index: i, domain: r.domain, target: targetValue(r.target), name: r.name || '', icon: r.icon || '' })}>编辑</button>
-                          <button className="btn btn--small btn--danger" onClick={() =>
-                            update({ ...cfg, rules: cfg.rules.filter((_, j) => j !== i) })}>删除</button>
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            </>
-          )}
-          <p className="mt-4 text-xs text-muted">优先级：手动规则（含常用应用）&gt; 订阅自带规则 &gt; 默认分流。Tailscale 域名和 100.64.0.0/10 始终直连，不用配。</p>
-                  </div>
         </Tabs.Content>
 
         <Tabs.Content value="subs" className="card mt-1.5 p-2.5 sm:mt-2 sm:p-4 lg:mt-3">
@@ -994,7 +977,7 @@ export default function App() {
           </ul>
 
           <h3 className="mt-5 text-base font-semibold">链式代理</h3>
-          <p className="mt-0.5 text-sm text-muted">必须套一层代理才能用的节点（如住宅 IP）：先经前置出口拨出，再连这个节点。保存后可在网站规则出口里选它的组。</p>
+          <p className="mt-0.5 text-sm text-muted">必须套一层代理才能用的节点（如住宅 IP）：先经前置出口拨出，再连这个节点。保存后可在应用出口里选它的组。</p>
           <button className="btn mt-2" onClick={() => setChainDialog({
             id: '', enabled: true, name: '', type: 'socks5', server: '', port: 443,
             username: '', hasPassword: false, group: '', front: { type: 'all' }, configured: false, password: '',
@@ -1030,7 +1013,7 @@ export default function App() {
         <Tabs.Content value="template" className="card mt-1.5 p-2.5 sm:mt-2 sm:p-4 lg:mt-3">
           <h2 className="text-lg">默认分流</h2>
           <div className="mt-2">
-          <p className="text-sm text-muted">没有被网站规则匹配的流量，按这里的分流走。</p>
+          <p className="text-sm text-muted">没有被应用规则匹配的流量，按这里的分流走。</p>
           <div className="mt-4">
             {([
               ['ai', 'AI 服务', 'OpenAI、Claude、Gemini 走 🤖 AI 组'],
@@ -1189,8 +1172,8 @@ export default function App() {
         <Dialog.Portal>
           <Dialog.Overlay className="dialog-overlay" />
           <Dialog.Content className="dialog-content" onOpenAutoFocus={(e) => e.preventDefault()}>
-            <Dialog.Title className="text-lg">{ruleDialog?.index === null ? '添加网站规则' : '编辑网站规则'}</Dialog.Title>
-            <Dialog.Description className="mt-1 text-sm text-muted">这个网站或 IP 的流量走哪个出口。</Dialog.Description>
+            <Dialog.Title className="text-lg">{ruleDialog?.index === null ? '添加应用' : '编辑应用'}</Dialog.Title>
+            <Dialog.Description className="mt-1 text-sm text-muted">这个应用（域名或 IP）的流量走哪个出口。</Dialog.Description>
             {ruleDialog && (
               <div className="mt-5 space-y-4">
                 <div className="grid grid-cols-[1fr_96px] gap-3">
@@ -1298,7 +1281,7 @@ export default function App() {
           <Dialog.Content className="dialog-content" onOpenAutoFocus={(e) => e.preventDefault()}>
             <Dialog.Title className="text-lg">为这个连接配置出口</Dialog.Title>
             <Dialog.Description className="mt-1 text-sm text-muted">
-              保存后{connDialog?.ruleIndex !== null ? '更新' : '新建'}一条网站规则，应用后新连接按新出口走。
+              保存后{connDialog?.ruleIndex !== null ? '更新' : '新建'}一个自定义应用，应用后新连接按新出口走。
             </Dialog.Description>
             {connDialog && (
               <div className="mt-5 space-y-4">
@@ -1309,10 +1292,10 @@ export default function App() {
                     <p className="mt-1 text-xs text-muted">纯 IP 连接（域名未知），按 IP-CIDR /32 建规则；对方 IP 变化后需重新配置。</p>
                   )}
                   {connDialog.ruleIndex !== null && connDialog.ruleDomain !== connDialog.domain && (
-                    <p className="mt-1 text-xs text-muted">已有规则 {connDialog.ruleDomain} 覆盖这个域名（含子域名），保存将更新那条规则。</p>
+                    <p className="mt-1 text-xs text-muted">已有应用 {connDialog.ruleDomain} 覆盖这个域名（含子域名），保存将更新它。</p>
                   )}
                   {connDialog.ruleIndex !== null && connDialog.ruleDomain === connDialog.domain && (
-                    <p className="mt-1 text-xs text-muted">已有同名规则，保存将更新它的出口。</p>
+                    <p className="mt-1 text-xs text-muted">已有同名应用，保存将更新它的出口。</p>
                   )}
                 </div>
                 <div className="block text-sm font-medium">出口
@@ -1386,7 +1369,7 @@ export default function App() {
                   </Switch.Root>
                   <div className="flex-1">
                     <p className="text-sm font-medium">合并订阅规则</p>
-                    <p className="text-xs text-muted">把订阅自带的分流规则并入配置（网站规则优先，组名自动映射）</p>
+                    <p className="text-xs text-muted">把订阅自带的分流规则并入配置（应用规则优先，组名自动映射）</p>
                   </div>
                 </div>
                 <label className="block text-sm font-medium">User-Agent
@@ -1466,7 +1449,7 @@ export default function App() {
                 <label className="block text-sm font-medium">出口组名
                   <input className="input mt-1" value={chainDialog.group} placeholder="留空用节点名，如 链式出口"
                     onChange={(e) => setChainDialog({ ...chainDialog, group: e.target.value })} />
-                  <span className="mt-1 block text-xs font-normal text-muted">网站规则出口里选这个组名。</span>
+                  <span className="mt-1 block text-xs font-normal text-muted">应用出口里选这个组名。</span>
                 </label>
                 <div className="block text-sm font-medium">前置出口（dialer-proxy）
                   <div className="mt-1">
